@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Smart Café Forecast Simulator</title>
+<style>
+:root{--bg:#FBF6EC;--card:#F1E9D8;--ink:#2B2A26;--mut:#6b675c;--green:#1F4D3A;--brown:#A8561F;--line:#d8ccb2;--c1:#1F4D3A;--c2:#A8561F;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1c1b18;--card:#2a2823;--ink:#f1ece0;--mut:#b5ae9d;--green:#6fc29a;--brown:#e9a15f;--line:#444036;--c1:#6fc29a;--c2:#e9a15f;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#1c1b18;--card:#2a2823;--ink:#f1ece0;--mut:#b5ae9d;--green:#6fc29a;--brown:#e9a15f;--line:#444036;--c1:#6fc29a;--c2:#e9a15f;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Georgia,'Times New Roman',serif;line-height:1.45}
+.wrap{max-width:980px;margin:0 auto;padding:18px 14px 40px}
+h1{margin:0 0 4px;font-size:1.6rem}h1 span{color:var(--brown)}
+.note{background:var(--card);border-left:4px solid var(--brown);padding:8px 12px;border-radius:8px;font-size:.88rem;margin:10px 0 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:14px}
+label{display:block;font-size:.85rem;color:var(--mut)}label b{color:var(--ink);float:right}
+input[type=range]{width:100%;accent-color:var(--green)}
+select,button{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);width:100%}
+button{background:var(--green);color:#fff;border:0;cursor:pointer;font-weight:700}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}
+.card{background:var(--card);border-radius:12px;padding:10px 12px}.card small{color:var(--mut);display:block;font-size:.78rem}.card strong{font-size:1.35rem;color:var(--green)}
+.box{background:var(--card);border-radius:12px;padding:10px;margin-bottom:14px;overflow-x:auto}
+svg{width:100%;height:auto;display:block;min-width:520px}
+.leg{font-size:.82rem;color:var(--mut);margin:4px 2px}.leg i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin:0 4px 0 10px}
+table{width:100%;border-collapse:collapse;font-size:.9rem;min-width:420px}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}th{color:var(--green)}
+h2{font-size:1.1rem;margin:16px 0 6px;color:var(--green)}
+.rec{font-size:.95rem}.rec li{margin-bottom:4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Smart <span>Café</span> Forecast Simulator</h1>
+<div class="note">This is a <b>simulation</b> built on synthetic (generated) café data, not real measurements. Forecasts use classical methods (moving average, exponential smoothing, seasonal average), not a trained machine-learning model.</div>
+
+<div class="grid">
+<div><label>Method<select id="method"><option value="ma">Moving average</option><option value="es">Exponential smoothing</option><option value="sn" selected>Seasonal average (same weekday)</option></select></label></div>
+<div><label>History days <b id="vN"></b><input id="N" type="range" min="45" max="120" value="90"></label></div>
+<div><label>Window, MA (days) <b id="vW"></b><input id="W" type="range" min="2" max="14" value="7"></label></div>
+<div><label>Alpha, ES <b id="vA"></b><input id="A" type="range" min="5" max="95" value="40"></label></div>
+<div><label>Average daily sales (units) <b id="vB"></b><input id="B" type="range" min="60" max="400" value="180"></label></div>
+<div><label>Weekend boost % <b id="vK"></b><input id="K" type="range" min="0" max="60" value="25"></label></div>
+<div><label>Random noise % <b id="vNo"></b><input id="No" type="range" min="0" max="30" value="10"></label></div>
+<div><label>Safety stock % <b id="vS"></b><input id="S" type="range" min="0" max="30" value="8"></label></div>
+<div><label>&nbsp;<button id="regen">New random data</button></label></div>
+</div>
+
+<div class="cards">
+<div class="card"><small>Sales MAE (last 14 days)</small><strong id="mae">–</strong></div>
+<div class="card"><small>Sales MAPE</small><strong id="mape">–</strong></div>
+<div class="card"><small>Energy MAE (kWh)</small><strong id="emae">–</strong></div>
+<div class="card"><small>Waste: fixed prep → forecast prep</small><strong id="waste">–</strong></div>
+<div class="card"><small>Stock-outs: fixed → forecast</small><strong id="out">–</strong></div>
+</div>
+
+<div class="box"><svg id="chart" viewBox="0 0 760 270" role="img" aria-label="Actual and forecast sales"></svg>
+<div class="leg"><i style="background:var(--c1)"></i>Actual sales<i style="background:var(--c2)"></i>Forecast<i style="background:var(--mut)"></i>Test period starts at dashed line</div></div>
+
+<h2>Next 7 days</h2>
+<div class="box"><table><thead><tr><th>Date</th><th>Forecast sales</th><th>Suggested prep</th><th>Forecast energy (kWh)</th></tr></thead><tbody id="rows"></tbody></table></div>
+
+<h2>Recommendations from this run</h2>
+<ul class="rec" id="rec"></ul>
+<div class="leg">Waste = prepared units not sold; stock-out = demand above prepared units. “Fixed prep” = 130% of the average daily sales before the test period; “forecast prep” = forecast plus the safety stock %.</div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let seed=42;
+function rng(s){return function(){s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const mean=a=>a.reduce((x,y)=>x+y,0)/(a.length||1);
+function gen(){
+ const N=+$('N').value,B=+$('B').value,K=+$('K').value/100,No=+$('No').value/100,r=rng(seed);
+ const g=()=>Math.sqrt(-2*Math.log(r()+1e-9))*Math.cos(2*Math.PI*r());
+ const end=new Date(2026,10,29),days=[],sales=[],energy=[];
+ for(let i=0;i<N;i++){
+  const d=new Date(end);d.setDate(end.getDate()-(N-1-i));days.push(d);
+  const w=d.getDay(),t=25+4*Math.sin(2*Math.PI*i/60)+1.2*g();
+  const s=Math.max(0,Math.round(B*((w==0||w==6)?1+K:1)*(1+0.02*(t-25))*(1+No*g())));
+  sales.push(s);energy.push(35+0.04*s+0.9*Math.max(0,t-24)+1.5*g());
+ }
+ return{days,sales,energy};
+}
+function fc(series,idx,m){
+ if(m=='ma'){const w=+$('W').value;return mean(series.slice(Math.max(0,idx-w),idx))}
+ if(m=='es'){const a=+$('A').value/100;let s=series[0];for(let j=1;j<idx;j++)s=a*series[j]+(1-a)*s;return s}
+ const v=[];for(let k=1;k<=4;k++)if(idx-7*k>=0)v.push(series[idx-7*k]);
+ return v.length?mean(v):mean(series.slice(Math.max(0,idx-7),idx));
+}
+const fmt=d=>d.toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short'});
+function run(){
+ ['N','W','B','K','No','S'].forEach(k=>$('v'+k).textContent=$(k).value);$('vA').textContent=($('A').value/100).toFixed(2);
+ const m=$('method').value,{days,sales,energy}=gen(),N=sales.length,T=14,S=+$('S').value/100;
+ const pred=[],epred=[];let ae=0,ape=0,ee=0,wF=0,wM=0,oF=0,oM=0;
+ const fixed=Math.round(1.3*mean(sales.slice(0,N-T)));
+ for(let i=N-T;i<N;i++){
+  const p=fc(sales,i,m),e=fc(energy,i,m);pred[i]=p;
+  ae+=Math.abs(sales[i]-p);ape+=Math.abs(sales[i]-p)/Math.max(1,sales[i]);ee+=Math.abs(energy[i]-e);
+  const pm=Math.round(p*(1+S));wF+=Math.max(0,fixed-sales[i]);oF+=Math.max(0,sales[i]-fixed);wM+=Math.max(0,pm-sales[i]);oM+=Math.max(0,sales[i]-pm);
+ }
+ $('mae').textContent=(ae/T).toFixed(1)+' units';$('mape').textContent=(100*ape/T).toFixed(1)+'%';$('emae').textContent=(ee/T).toFixed(2);
+ $('waste').textContent=wF+' → '+wM;$('out').textContent=oF+' → '+oM;
+ const es=sales.slice(),ee2=energy.slice(),fut=[],fe=[],rows=[];
+ for(let k=0;k<7;k++){const p=fc(es,es.length,m),e=fc(ee2,ee2.length,m);es.push(p);ee2.push(e);fut.push(p);fe.push(e);
+  const d=new Date(days[N-1]);d.setDate(d.getDate()+k+1);
+  rows.push(`<tr><td>${fmt(d)}</td><td>${Math.round(p)}</td><td>${Math.round(p*(1+S))}</td><td>${e.toFixed(1)}</td></tr>`);}
+ $('rows').innerHTML=rows.join('');
+ // chart
+ const W=760,H=270,L=44,R=10,Tp=12,Bm=28,tot=N+7,all=sales.concat(fut),mx=Math.max(...all)*1.1,mn=0;
+ const X=i=>L+(W-L-R)*i/(tot-1),Y=v=>H-Bm-(H-Bm-Tp)*(v-mn)/(mx-mn);
+ let sv='';for(let g=0;g<=4;g++){const v=mx*g/4;sv+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L-6}" y="${Y(v)+4}" font-size="11" text-anchor="end" fill="var(--mut)">${Math.round(v)}</text>`}
+ const a=sales.map((v,i)=>`${X(i)},${Y(v)}`).join(' ');
+ const fp=[];for(let i=N-T;i<N;i++)fp.push(`${X(i)},${Y(pred[i])}`);fut.forEach((v,k)=>fp.push(`${X(N+k)},${Y(v)}`));
+ sv+=`<polyline points="${a}" fill="none" stroke="var(--c1)" stroke-width="2"/><polyline points="${fp.join(' ')}" fill="none" stroke="var(--c2)" stroke-width="2.5"/>`;
+ sv+=`<line x1="${X(N-T)}" x2="${X(N-T)}" y1="${Tp}" y2="${H-Bm}" stroke="var(--mut)" stroke-dasharray="5 4"/><line x1="${X(N-1)}" x2="${X(N-1)}" y1="${Tp}" y2="${H-Bm}" stroke="var(--mut)" stroke-dasharray="2 4"/>`;
+ sv+=`<text x="${X(N-T)+4}" y="${Tp+10}" font-size="11" fill="var(--mut)">test</text><text x="${X(N-1)+4}" y="${Tp+10}" font-size="11" fill="var(--mut)">next 7 days</text>`;
+ sv+=`<text x="${L}" y="${H-8}" font-size="11" fill="var(--mut)">${fmt(days[0])}</text><text x="${W-R}" y="${H-8}" font-size="11" text-anchor="end" fill="var(--mut)">${fmt(days[N-1])} + 7 days</text>`;
+ $('chart').innerHTML=sv;
+ const best=fut.indexOf(Math.max(...fut));const bd=new Date(days[N-1]);bd.setDate(bd.getDate()+best+1);
+ $('rec').innerHTML=`<li>Busiest forecast day: <b>${fmt(bd)}</b> (about ${Math.round(fut[best])} units). Plan extra staff and stock for it.</li>
+ <li>Forecast-based prep changed waste from <b>${wF}</b> to <b>${wM}</b> units and stock-outs from <b>${oF}</b> to <b>${oM}</b> units over the 14-day test.</li>
+ <li>Total expected energy use next 7 days: <b>${fe.reduce((x,y)=>x+y,0).toFixed(0)} kWh</b>. Hotter days raise cooling load in this model.</li>
+ <li>Try the three methods and compare the MAE to see which suits this demand pattern.</li>`;
+}
+document.querySelectorAll('input,select').forEach(e=>e.addEventListener('input',run));
+$('regen').addEventListener('click',()=>{seed=Math.floor(Math.random()*1e6);run()});
+run();
+</script>
+</body>
+</html>
